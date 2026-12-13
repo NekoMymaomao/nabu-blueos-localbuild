@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Arona 横竖屏站位对照图 v2 · BlueOS 适配</title>
+<style>
+  :root{
+    --bg:#0e1116; --panel:#161b22; --line:#30363d; --txt:#e6edf3; --dim:#8b949e;
+    --clock:#58a6ff; --finger:#bc8cff; --lobby:#f0883e; --halo:#3fb950;
+    --overflow:#f85149; --ok:#3fb950; --warn:#d29922;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;padding:20px}
+  h1{font-size:19px;margin:0 0 4px}
+  .sub{color:var(--dim);font-size:12px;margin-bottom:14px;line-height:1.7}
+  .bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center}
+  button{background:var(--panel);color:var(--txt);border:1px solid var(--line);padding:8px 13px;border-radius:7px;cursor:pointer;font-size:13px;transition:.15s}
+  button:hover{border-color:#58a6ff}
+  button.on{background:#1f6feb;border-color:#1f6feb;color:#fff}
+  select,input[type=number]{background:var(--panel);color:var(--txt);border:1px solid var(--line);border-radius:7px;padding:8px;font-size:13px}
+  .wrap{display:flex;gap:20px;flex-wrap:wrap;align-items:flex-start}
+  .canvas-box{background:#000;border:1px solid var(--line);border-radius:8px;padding:8px;flex:1 1 520px;min-width:320px}
+  svg{width:100%;height:auto;display:block;background:linear-gradient(135deg,#0b0e13 0%,#12161d 100%)}
+  .info{flex:1 1 340px;min-width:290px}
+  table{width:100%;border-collapse:collapse;font-size:12px;margin-bottom:12px}
+  th,td{border:1px solid var(--line);padding:6px 8px;text-align:left}
+  th{background:var(--panel);color:var(--dim)}
+  .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:middle}
+  .note{background:var(--panel);border:1px solid var(--line);border-left:3px solid #58a6ff;border-radius:5px;padding:10px 12px;font-size:12px;line-height:1.75;color:var(--dim);margin-bottom:10px}
+  .note b{color:var(--txt)}
+  .warn{border-left-color:var(--overflow)}
+  .good{border-left-color:var(--ok)}
+  code{background:#0d1117;border:1px solid var(--line);padding:1px 5px;border-radius:4px;color:#79c0ff;font-size:11px;word-break:break-all}
+  .legend span{margin-right:14px;font-size:12px;white-space:nowrap}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:middle}
+  .cmd{font-family:ui-monospace,Menlo,monospace;font-size:11px;background:#0d1117;border:1px solid var(--line);border-radius:6px;padding:8px;color:#9fdcb6;white-space:pre-wrap;word-break:break-all;cursor:pointer}
+  .tiny{font-size:11px;color:var(--dim)}
+</style>
+</head>
+<body>
+<h1>Arona 横竖屏站位对照图 <span style="color:var(--dim);font-weight:400;font-size:13px">v2</span></h1>
+<div class="sub">
+  数值来自 donor SystemUI 0.9.0 smali 实测常量 · 与 <code>工具/device_preview.py</code> 同一套公式 ·
+  <code>fit</code> 档位与补丁 <code>BlueOSAronaFit.smali</code> 同一套判定
+</div>
+
+<div class="bar" id="bar"></div>
+<div class="bar">
+  <span class="tiny">适配档位 blueos_arona_fit：</span>
+  <select id="fit">
+    <option value="auto">0 自动（推荐）</option>
+    <option value="off">1 关闭（回归竖屏原值）</option>
+    <option value="center">2 只居中</option>
+    <option value="center-scale">3 居中 + lobby 2/3</option>
+  </select>
+  <label class="tiny">叠真机截图 <input type="file" id="shot" accept="image/*" style="color:var(--dim);font-size:11px"></label>
+  <button id="clearShot">清掉截图</button>
+</div>
+
+<div class="wrap">
+  <div class="canvas-box">
+    <svg id="svg" viewBox="0 0 2560 1600" preserveAspectRatio="xMidYMid meet"></svg>
+    <div class="legend" style="margin-top:8px">
+      <span><i style="background:var(--clock)"></i>clock 时钟位</span>
+      <span><i style="background:var(--finger)"></i>fingerprint 指纹位</span>
+      <span><i style="background:var(--lobby)"></i>lobby 大厅位（全身）</span>
+      <span><i style="background:var(--halo)"></i>halo 触摸区</span>
+    </div>
+  </div>
+
+  <div class="info">
+    <div class="note" id="ruleNote"></div>
+    <table>
+      <thead><tr><th>区域</th><th>矩形 (l,t)-(r,b)</th><th>尺寸 · 屏占比</th></tr></thead>
+      <tbody id="tbody"></tbody>
+    </table>
+    <div class="note warn" id="overflowNote"></div>
+    <div class="note">
+      <b>坐标公式（smali 实证）</b><br>
+      <code>h = int(p.h × fit.scale × 屏高)</code><br>
+      <code>w = int(h × vp.w / vp.h)</code>　vp=FULL_BODY(1011,2128)<br>
+      <code>cx = 居中 ? 0.5 : p.cx</code><br>
+      <code>left = int(cx × 屏宽 − w/2)</code>　<code>top = int(p.top × 屏高)</code>
+    </div>
+    <div class="note">
+      <b>怎么用</b><br>
+      1. 选设备档位看预期站位；2. 刷入后跑 <code>device_preview.py --preset … --compare</code> 自动比对；
+      3. 有偏差就在 <code>fit</code> 里换档，或用下面的命令现场校准，不必重编。
+      <div class="cmd" id="cmd" title="点击复制"></div>
+    </div>
+    <div class="note good">
+      <b>三条定稿结论（与 v1 的差异）</b><br>
+      ① 平板（swdp≥600）横屏/竖持：clock、fingerprint、lobby <b>三组一律 cx 居中</b>（v1 的 HTML 只居中
+      fingerprint，与 <code>device_preview</code> 的「基准 B」矛盾，已统一）。<br>
+      ② lobby 缩 2/3 <b>只在平板竖持</b>生效；横屏与手机不受影响（v1 的 <code>--lobby-scale</code>
+      是全局手传，会误缩手机）。<br>
+      ③ 光环触摸区仍按屏占比（0.4167→0.6019 W），居中后正好压在时钟上，不需要单独改。
+    </div>
+    <div class="note">
+      <b>关于「超出屏幕」</b><br>
+      手机竖屏 lobby 底部到 139%、横屏也是 139%——<b>同一个比例</b>，是原设计让她比屏幕大，
+      不是横屏 bug。真正要盯的是<b>头身构图</b>：横屏时 top 仍在 26.7% 屏高处，脸不会被状态栏切掉。
+    </div>
+  </div>
+</div>
+
+<script>
+const VP = {FULL_BODY:[1011,2128], UPPER_BODY:[660,1187]};
+const PLACES = {
+  clock:      [0.857407, 0.062500, 0.195833],
+  fingerprint:[0.801852, 0.614583, 0.291667],
+  lobby:      [0.500000, 0.266667, 1.125000],
+};
+const HALO = [0.416667,0.071667,0.601852,0.111667];
+const LOBBY_SCALE = 2/3, TABLET_SWDP = 600;
+const COLORS = {clock:'--clock',fingerprint:'--finger',lobby:'--lobby',halo_touch:'--halo'};
+const LABELS = {clock:'clock',fingerprint:'fingerprint',lobby:'lobby',halo_touch:'halo'};
+
+const PRESETS = [
+  {name:'平板横屏 2560×1600', w:2560, h:1600, swdp:800, vp:'FULL_BODY'},
+  {name:'平板竖持 1600×2560', w:1600, h:2560, swdp:800, vp:'FULL_BODY'},
+  {name:'手机竖屏 1080×2400', w:1080, h:2400, swdp:420, vp:'FULL_BODY'},
+  {name:'平板横屏 · 上半身',  w:2560, h:1600, swdp:800, vp:'UPPER_BODY'},
+  {name:'手机横屏 2400×1080', w:2400, h:1080, swdp:420, vp:'FULL_BODY'},
+];
+let cur = {...PRESETS[0], fit:'auto'};
+let shotURL = null;
+
+function fitRule(W,H,swdp,fit){
+  const tablet = swdp >= TABLET_SWDP;
+  if(fit==='off')          return {center:false, scale:1, why:'fit=1 关闭：完全保持竖屏手机原值（回归/对照用）'};
+  if(fit==='center')       return {center:true,  scale:1, why:'fit=2 只居中：lobby 不缩'};
+  if(fit==='center-scale') return {center:true,  scale:LOBBY_SCALE, why:'fit=3 居中 + lobby 2/3（可强制在手机上验证）'};
+  if(tablet && W<=H)       return {center:true,  scale:LOBBY_SCALE, why:'fit=0 自动：平板竖持 → 三组居中 + lobby 缩 2/3'};
+  if(tablet)               return {center:true,  scale:1, why:'fit=0 自动：平板横屏 → 三组居中'};
+  return {center:false, scale:1, why:'fit=0 自动：手机 → 原值不动（零回归）'};
+}
+
+function predict(W,H,vpk,center,scale){
+  const vp = VP[vpk], out = {};
+  for(const [name,[cx,top,hf]] of Object.entries(PLACES)){
+    const hfEff = (name==='lobby') ? hf*scale : hf;
+    const cxEff = center ? 0.5 : cx;
+    const h = Math.trunc(hfEff*H);
+    const w = Math.trunc(h*vp[0]/vp[1]);
+    const left = Math.trunc(cxEff*W - w/2);
+    const topPx = Math.trunc(top*H);
+    out[name] = [left,topPx,left+w,topPx+h];
+  }
+  const [a,b,c,d] = HALO;
+  out.halo_touch = [Math.trunc(a*W),Math.trunc(b*H),Math.trunc(c*W),Math.trunc(d*H)];
+  return out;
+}
+
+function settingsCmd(pred,W,H,fit){
+  const mode = {auto:0,off:1,center:2,'center-scale':3}[fit];
+  const [l,t,r,b] = pred.lobby;
+  return `adb shell settings put secure blueos_arona_fit ${mode}\n`+
+         `# 需要微调站位时（blueos_arona_mode=4 才读 custom：cx;top;h 全为屏占比）\n`+
+         `adb shell settings put secure blueos_arona_mode 4\n`+
+         `adb shell settings put secure blueos_arona_custom ${((l+r)/2/W).toFixed(6)};${(t/H).toFixed(6)};${((b-t)/H).toFixed(6)}`;
+}
+
+function render(){
+  const {w:W,h:H,swdp,vp:vpk,fit} = cur;
+  const rule = fitRule(W,H,swdp,fit);
+  const pred = predict(W,H,vpk,rule.center,rule.scale);
+  document.getElementById('bar').innerHTML = PRESETS.map((p,i)=>
+    `<button class="${p.name===cur.name?'on':''}" data-i="${i}">${p.name}</button>`).join('');
+  document.querySelectorAll('#bar button').forEach(b=>b.onclick=()=>{
+    const p = PRESETS[+b.dataset.i]; cur = {...p, fit:document.getElementById('fit').value}; render();
+  });
+
+  const lobbyBottom = pred.lobby[3];
+  const vbH = Math.max(H, lobbyBottom + 40);
+  const svg = document.getElementById('svg');
+  svg.setAttribute('viewBox', `0 0 ${W} ${vbH}`);
+
+  let s = '';
+  if(shotURL){
+    s += `<image href="${shotURL}" x="0" y="0" width="${W}" height="${H}" opacity="0.78" preserveAspectRatio="none"/>`;
+  }
+  s += `<rect x="0" y="0" width="${W}" height="${H}" fill="${shotURL?'none':'#0b0e13'}" stroke="#484f58" stroke-width="4"/>`;
+  for(let i=1;i<10;i++){
+    const x=W*i/10, y=H*i/10;
+    s += `<line x1="${x}" y1="0" x2="${x}" y2="${H}" stroke="#21262d" stroke-width="1"/>`;
+    s += `<line x1="0" y1="${y}" x2="${W}" y2="${y}" stroke="#21262d" stroke-width="1"/>`;
+  }
+  s += `<line x1="${W/2}" y1="0" x2="${W/2}" y2="${H}" stroke="#30363d" stroke-width="2" stroke-dasharray="8 8"/>`;
+  s += `<line x1="0" y1="${H/2}" x2="${W}" y2="${H/2}" stroke="#30363d" stroke-width="2" stroke-dasharray="8 8"/>`;
+
+  for(const [name,[l,t,r,b]] of Object.entries(pred)){
+    const col = getComputedStyle(document.documentElement).getPropertyValue(COLORS[name]).trim();
+    const rw = r-l, rh = b-t, isLobby = name==='lobby';
+    const overflow = b>H || t<0 || l<0 || r>W;
+    s += `<rect x="${l}" y="${t}" width="${rw}" height="${rh}" fill="${col}"
+            fill-opacity="${isLobby?0.10:0.16}" stroke="${col}" stroke-width="${isLobby?4:5}"
+            ${overflow?'stroke-dasharray="14 10"':''}/>`;
+    const fs = Math.max(20, Math.round(W*0.014));
+    const ly = Math.max(t+fs+8, fs+8);
+    if(name==='halo_touch'){
+      // 细条区域：标签放到条的右侧，避免和 clock 标签叠在一起
+      s += `<text x="${r+12}" y="${b-2}" fill="${col}" font-size="${fs*0.85}" font-family="monospace" font-weight="bold">${LABELS[name]} ${rw}×${rh}</text>`;
+    }else{
+      s += `<text x="${l+12}" y="${ly}" fill="${col}" font-size="${fs}" font-family="monospace" font-weight="bold">${LABELS[name]} ${rw}×${rh}</text>`;
+    }
+  }
+  if(lobbyBottom>H){
+    const fs=Math.max(18,Math.round(W*0.012));
+    s += `<text x="20" y="${H+fs*1.6}" fill="var(--overflow)" font-size="${fs}" font-family="monospace">↑ lobby 底部到 ${lobbyBottom}px（屏高 ${H}）——与手机同为 139%，原设计如此</text>`;
+  }
+  const fs2=Math.max(18,Math.round(W*0.012));
+  s += `<text x="${W-16}" y="${H-14}" text-anchor="end" fill="#8b949e" font-size="${fs2}" font-family="monospace">${W}×${H} · vp ${vpk} · ${rule.center?'居中':'原始 cx'}${rule.scale!==1?' · lobby×'+rule.scale.toFixed(3):''}</text>`;
+  svg.innerHTML = s;
+
+  document.getElementById('tbody').innerHTML = Object.entries(pred).map(([name,[l,t,r,b]])=>{
+    const col = getComputedStyle(document.documentElement).getPropertyValue(COLORS[name]).trim();
+    return `<tr><td><i class="sw" style="background:${col}"></i>${LABELS[name]}</td>
+      <td><code>(${l},${t})–(${r},${b})</code></td>
+      <td>${r-l}×${b-t} · ${((r-l)/W*100).toFixed(1)}%×${((b-t)/H*100).toFixed(1)}%</td></tr>`;
+  }).join('');
+
+  document.getElementById('ruleNote').innerHTML = `<b>当前档位</b><br>${rule.why}<br>
+    <span class="tiny">平板判定：smallestScreenWidthDp ≥ ${TABLET_SWDP}（旋转不影响该值）</span>`;
+
+  const ov = [];
+  if(lobbyBottom>H) ov.push(`lobby 底部超出 ${lobbyBottom-H}px（${(lobbyBottom/H*100).toFixed(0)}% 屏高，手机同值）`);
+  if(pred.lobby[0]<0) ov.push(`lobby 左侧超出 ${-pred.lobby[0]}px`);
+  if(pred.clock[0]<0||pred.clock[2]>W) ov.push('clock 横向出屏——cx 未居中或 vp 选得过大');
+  document.getElementById('overflowNote').innerHTML = ov.length
+    ? '<b>溢出说明：</b>' + ov.join('；') + '。虚线框为越界部分。'
+    : '<b>全部在屏内</b>：当前档位四个区域均未越界。';
+
+  const cmd = settingsCmd(pred,W,H,fit);
+  const el = document.getElementById('cmd');
+  el.textContent = cmd;
+  el.onclick = () => navigator.clipboard?.writeText(cmd.replace(/\n/g,'\n'));
+}
+
+document.getElementById('fit').onchange = e => { cur.fit = e.target.value; render(); };
+document.getElementById('shot').onchange = e => {
+  const f = e.target.files?.[0];
+  if(!f) return;
+  const rd = new FileReader();
+  rd.onload = () => { shotURL = rd.result; render(); };
+  rd.readAsDataURL(f);
+};
+document.getElementById('clearShot').onclick = () => { shotURL = null; render(); };
+
+render();
+</script>
+</body>
+</html>

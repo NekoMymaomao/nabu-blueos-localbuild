@@ -1,0 +1,31 @@
+--- a/smali/com/android/systemui/blueos/lockscreen/AronaHost.smali	2026-12-14 03:10:38.883180000 +0800
++++ b/smali/com/android/systemui/blueos/lockscreen/AronaHost.smali	2026-12-14 03:10:38.937180000 +0800
+@@ -447,6 +447,12 @@
+ 
+     iget v1, p1, Lcom/android/systemui/blueos/lockscreen/AronaHost$Place;->h:F
+ 
++    invoke-static {p0}, Lorg/blueos/arona/BlueOSAronaFit;->scale(Landroid/view/View;)F
++
++    move-result v2
++
++    mul-float/2addr v1, v2
++
+     invoke-virtual {p0}, Landroid/widget/FrameLayout;->getHeight()I
+ 
+     move-result v2
+@@ -483,6 +489,15 @@
+ 
+     iget v1, p1, Lcom/android/systemui/blueos/lockscreen/AronaHost$Place;->cx:F
+ 
++    invoke-static {p0}, Lorg/blueos/arona/BlueOSAronaFit;->center(Landroid/view/View;)Z
++
++    move-result v3
++
++    if-eqz v3, :cond_1
++
++    const/high16 v1, 0x3f000000    # 0.5f
++
++    :cond_1
+     invoke-virtual {p0}, Landroid/widget/FrameLayout;->getWidth()I
+ 
+     move-result v3

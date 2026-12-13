@@ -1,0 +1,21 @@
+# 交付包文件清单（合并 v2 后重生成 2026-12-14 03:20:41）
+# 大小    相对路径
+    8553  01-文档/01-审计报告.md
+    6798  01-文档/02-适配规格.md
+    7836  01-文档/03-施工手册.md
+    4897  01-文档/04-验收清单.md
+    4589  02-patch/0001-add-BlueOSAronaFit.smali.patch
+     937  02-patch/0002-AronaHost-layoutArona.patch
+    2717  03-smali/AronaHost.layoutArona.smali
+    4059  03-smali/BlueOSAronaFit.smali
+    7029  03-smali/apply_smali.py
+    4069  README.md
+   16554  工具/device_preview.py
+   72339  工具/fixtures/AronaHost.donor.smali
+   10627  工具/verify_package.py
+   13799  工具/横屏站位对照图.html
+     780  文件清单.txt
+    1609  证据/01-verify-report.txt
+    2570  证据/02-smali与坐标验证.txt
+
+合计：17 个文件，166K

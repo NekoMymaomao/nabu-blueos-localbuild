@@ -1,0 +1,30 @@
+# 自检输出（2026-12-14 03:13:44）
+# python3 工具/verify_package.py --smali-jar smali-2.5.2.jar
+==================================================================
+ 横屏适配完善包 v2 · 自检
+==================================================================
+
+[A] 常量一致性（donor 反编译实测值）
+  PASS  13 个 hero 常量解码一致（0x3ED55555 = 0.416667 等）
+  PASS  device_preview.py 三组 Place 与 donor 一致
+  PASS  对照图 HTML 三组 Place 与 donor 一致
+  PASS  BlueOSAronaFit.smali：2/3 = 0x3f2aaaab、平板阈值 0x258(600) 就位
+  PASS  scale() 有 fit=2 不缩放分支（只居中 ≠ 顺带缩放）
+  PASS  layoutArona 方法体已接入 scale()/center()
+
+[B] 公式黄金值
+  PASS  phone 1080x2400 四区域矩形全部命中（scale=1.0000 center=False）
+  PASS  tablet-land 2560x1600 四区域矩形全部命中（scale=1.0000 center=True）
+  PASS  tablet-port 1600x2560 四区域矩形全部命中（scale=0.6667 center=True）
+  PASS  手机竖屏 auto → center=False scale=1.0（零回归）
+  PASS  横竖屏 lobby 底部同为 139.2% 屏高（构图等比，非横屏 bug）
+  PASS  平板竖持 2/3：lobby 912×1920，底部微溢出 42px（与定稿记录一致）
+
+[C] 补丁可应用性
+  PASS  两个 patch 在 donor 副本上 -p1 干净应用（无 offset/fuzz 报错）
+  PASS  补丁后 AronaHost 恰好接入 scale()/center() 两处
+  PASS  smali 汇编通过（18104 bytes）
+
+==================================================================
+ 结果：PASS
+==================================================================

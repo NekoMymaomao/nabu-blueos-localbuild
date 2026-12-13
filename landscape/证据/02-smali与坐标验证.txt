@@ -1,0 +1,57 @@
+# smali 汇编 / 反汇编 / patch / revert 全链验证
+# 环境：openjdk version "20" 2023-03-21，smali/baksmali 2.5.2
+
+## 1) apply_smali.py 打补丁
+[状态] smali/com/android/systemui/blueos/lockscreen/AronaHost.smali: 未打补丁
+[状态] smali_classes3/org/blueos/arona/BlueOSAronaFit.smali: 缺失
+[完成] 已替换 layoutArona（备份 smali/com/android/systemui/blueos/lockscreen/AronaHost.smali.bak-fit）
+[完成] 已投放 smali_classes3/org/blueos/arona/BlueOSAronaFit.smali
+
+下一步：回编 APK → 重签 → 刷入 → 用 device_preview.py --compare 校准
+      刷之前务必确认新类已在包里，否则 SystemUI 会 NoClassDefFoundError 起不来
+
+## 2) 汇编
+assemble rc=0  dex=18104 bytes
+
+## 3) 反汇编回读
+450:    invoke-static {p0}, Lorg/blueos/arona/BlueOSAronaFit;->scale(Landroid/view/View;)F
+492:    invoke-static {p0}, Lorg/blueos/arona/BlueOSAronaFit;->center(Landroid/view/View;)Z
+BlueOSAronaFit 方法数: 6
+
+## 4) --revert 往返
+[完成] 已还原 layoutArona（备份 smali/com/android/systemui/blueos/lockscreen/AronaHost.smali.bak-fit）
+[注意] BlueOSAronaFit.smali 保留未删：单独留着不会生效，删不删都行
+cmp: IDENTICAL（还原后与 donor 逐字节一致）
+
+## 5) patch -p1（apktool 结构，两个补丁依次应用）
+patching file smali_classes3/org/blueos/arona/BlueOSAronaFit.smali
+patching file smali/com/android/systemui/blueos/lockscreen/AronaHost.smali
+assemble rc=0  dex=18104 bytes
+
+## 6) 三档坐标（与 02-适配规格.md 表格同源）
+--- phone ---
+--- smali 公式预测矩形 (l,t)-(r,b) ---
+  clock       : (  814,  150)-( 1036,  619)  222x469
+  fingerprint : (  700, 1474)-( 1032, 2174)  332x700
+  lobby       : ( -101,  640)-( 1181, 3340)  1282x2700
+  halo_touch  : (  450,  172)-(  650,  268)  200x96
+  ! lobby 底部越界 940px（占屏高 139%）
+  ! lobby 左侧越界 101px
+  ! lobby 右侧越界 101px
+
+--- tablet-land ---
+--- smali 公式预测矩形 (l,t)-(r,b) ---
+  clock       : ( 1206,  100)-( 1354,  413)  148x313
+  fingerprint : ( 1169,  983)-( 1390, 1449)  221x466
+  lobby       : (  852,  426)-( 1707, 2226)  855x1800
+  halo_touch  : ( 1066,  114)-( 1540,  178)  474x64
+  ! lobby 底部越界 626px（占屏高 139%）
+
+--- tablet-port ---
+--- smali 公式预测矩形 (l,t)-(r,b) ---
+  clock       : (  681,  160)-(  919,  661)  238x501
+  fingerprint : (  623, 1573)-(  977, 2319)  354x746
+  lobby       : (  344,  682)-( 1256, 2602)  912x1920
+  halo_touch  : (  666,  183)-(  962,  285)  296x102
+  ! lobby 底部越界 42px（占屏高 102%）
+
