@@ -1,12 +1,13 @@
 name: Local Compile (nabu BlueOS)
 
-# 局部编译：在原生 arm64 runner 上用底包自带的 dex2oat 重编 odex/boot image。
+# 局部编译：在原生 arm64 runner 上把 BlueOS 改动的 smali 切片汇编成 dex；
+# 若提供 capex_url 则用底包 dex2oat 进一步重编 odex。
 # 不拉源码、不 repo sync、不 m bacon —— 只处理被 BlueOS 改动的少数类。
 on:
   workflow_dispatch:
     inputs:
-      jar_url:
-        description: "底包 jar 直链（services.jar 或 framework.jar，.zip 打包上传）。留空用仓库内 smali-slices 从零汇编"
+      capex_url:
+        description: "com.android.art.capex 直链（可选）。提供则用其中 dex2oat 重编 odex；留空只产 dex"
         required: false
         default: ""
       target:
@@ -15,8 +16,8 @@ on:
         default: "services"
         type: choice
         options:
-          - services      # 重编 services.odex（SoundEffectsHelper / Notifier）
-          - framework     # 重编 boot-framework（SystemFonts / BlueOSVisualizerView）
+          - services      # SoundEffectsHelper / Notifier
+          - framework     # SystemFonts / BlueOSVisualizerView
       compiler_filter:
         description: "dex2oat 编译器过滤级别"
         required: false
@@ -29,7 +30,7 @@ on:
 
 jobs:
   compile:
-    # 决定性：原生 arm64，dex2oat 直接跑，无需 qemu/bionic rootfs
+    # 原生 arm64：架构匹配，为后续 dex2oat 留路
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
     steps:
@@ -42,76 +43,67 @@ jobs:
           df -h /
           nproc
 
-      - name: 准备 ART 工具链（dex2oat）
-        run: |
-          set -e
-          mkdir -p tools
-          # dex2oat 在底包 com.android.art.capex 内；由调用方通过 artifact_url 提供，
-          # 或此处从公开 AOSP prebuilt 拉取同版本。此处只校验架构。
-          echo "ART toolchain dir ready"
-          echo "NOTE: 需在 inputs 提供 base_jar_url（含 dex2oat 的 capex 可由 scripts/fetch_art.sh 拉取）"
-
-      - name: 下载底包 jar（若提供）
-        if: inputs.jar_url != ''
-        run: |
-          set -e
-          mkdir -p work/base
-          curl -L --retry 3 -o work/base/jar.zip "${{ inputs.jar_url }}"
-          unzip -q -o work/base/jar.zip -d work/base/
-          echo "=== jar 内容 ==="
-          find work/base -name '*.jar' -o -name '*.dex' | head -20
-
-      - name: 反编译 + 注入改动类 + 汇编 dex
+      # 决定性修复：smali/baksmali 2.5.2 由发行版 libsmali-java 提供，
+      # 不再从 github releases 拉 3.0.3（该 tag 无 assets，URL 恒 404）。
+      - name: 安装 smali 工具链
         run: |
           set -e
           sudo apt-get update -qq
-          sudo apt-get install -y -q unzip openjdk-17-jdk-headless
-          # smali/baksmali 从 Maven 拉
-          mkdir -p tools
-          curl -L -o tools/baksmali.jar \
-            https://github.com/google/smali/releases/download/3.0.3/baksmali-3.0.3.jar
-          curl -L -o tools/smali.jar \
-            https://github.com/google/smali/releases/download/3.0.3/smali-3.0.3.jar
-          echo "smali tools ready"
+          sudo apt-get install -y -q libsmali-java openjdk-17-jdk-headless unzip
+          echo "smali    : $(smali --version 2>&1 | head -1)"
+          echo "baksmali : $(baksmali --version 2>&1 | head -1)"
 
+      - name: 汇编 smali 切片 -> dex
+        run: |
+          set -e
           TARGET="${{ inputs.target }}"
-          mkdir -p work/rebuild
-          if [ "$TARGET" = "services" ]; then
-            cp -r smali-slices/services/* work/rebuild/
-          else
-            cp -r smali-slices/framework/* work/rebuild/
-          fi
-          echo "注入类文件数: $(find work/rebuild -name '*.smali' | wc -l)"
+          mkdir -p work/rebuild work/out
+          case "$TARGET" in
+            services)  cp -r smali-slices/services/*  work/rebuild/ ;;
+            framework) cp -r smali-slices/framework/* work/rebuild/ ;;
+            *) echo "未知 target: $TARGET"; exit 1 ;;
+          esac
+          N=$(find work/rebuild -name '*.smali' | wc -l)
+          echo "注入类文件数: $N"
+          test "$N" -gt 0 || { echo "无 smali 输入，终止"; exit 1; }
 
-      - name: dex2oat 重编（原生 arm64）
+          # smali 2.5.2 语法：smali assemble -o out.dex <dir>
+          smali assemble -o "work/out/${TARGET}_classes.dex" work/rebuild
+          echo "=== dex 产物 ==="
+          ls -lh work/out/
+          file work/out/*.dex
+
+      - name: 提取 dex2oat（若提供 capex_url）
+        if: inputs.capex_url != ''
+        run: |
+          set -e
+          mkdir -p tools
+          curl -L --retry 3 -o tools/com.android.art.capex "${{ inputs.capex_url }}"
+          bash scripts/fetch_art.sh tools/com.android.art.capex tools
+
+      - name: dex2oat 重编（原生 arm64，可选）
         run: |
           set -e
           TARGET="${{ inputs.target }}"
           FILTER="${{ inputs.compiler_filter }}"
-          # 用底包 capex 里的 dex2oat（scripts/fetch_art.sh 会备好 tools/dex2oat）
-          if [ -x tools/dex2oat ]; then
-            D2O=tools/dex2oat
-          else
-            echo "SKIP: dex2oat 未就绪，先产出 dex 供下载"
+          if [ ! -x tools/dex2oat ]; then
+            echo "SKIP: 未提供 capex_url，dex2oat 未就绪；本次只产出 dex"
             exit 0
           fi
-          DEX=$(find work -name '*.dex' | head -1)
-          if [ -z "$DEX" ]; then
-            echo "SKIP: 无输入 dex"
-            exit 0
-          fi
+          DEX="work/out/${TARGET}_classes.dex"
+          test -f "$DEX" || { echo "SKIP: 无输入 dex"; exit 0; }
           echo "=== dex2oat 重编 $TARGET (filter=$FILTER) ==="
-          "$D2O" \
+          tools/dex2oat \
             --dex-file="$DEX" \
-            --oat-file="work/${TARGET}.odex" \
+            --oat-file="work/out/${TARGET}.odex" \
             --instruction-set=arm64 \
             --compiler-filter="$FILTER" \
             2>&1 | tail -30
-          ls -lh work/${TARGET}.odex
+          ls -lh work/out/*.odex
 
       - name: 上传产物
         uses: actions/upload-artifact@v4
         with:
           name: nabu-blueos-${{ inputs.target }}-out
-          path: work/**/*.{dex,odex,vdex,art}
-          if-no-files-found: warn
+          path: work/out/*
+          if-no-files-found: error
